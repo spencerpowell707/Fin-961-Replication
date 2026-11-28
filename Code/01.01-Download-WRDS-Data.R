@@ -145,29 +145,4 @@ tbl(wrds, in_schema("crsp", "wrds_msfv2_query")) |>
 
 
 
-# Data - Download raw CRSP daily data -------------------------------------------
-
-# One row per stock per trading day. Same screens as the monthly pull so the two
-# files describe the same universe of firms. This is by far the largest download
-# in the project, which is why only the needed columns are kept.
-tbl(wrds, in_schema('crsp', 'wrds_dsfv2_query')) |>
-  filter(between(dlycaldt,data_collection_start_date, data_collection_end_date)) |> 
-  filter(
-    sharetype == "NS", # keep non-special share classes
-    securitytype == "EQTY", # only look at equity
-    securitysubtype == "COM", # only look at common equity
-    usincflg == "Y", # only look at US firms
-    issuertype %in% c("ACOR", "CORP"), # only look at corporations
-    primaryexch %in% c("N", "A", "Q"), # only look at NYSE, Amex, and NASDAQ stocks
-    conditionaltype %in% c("RW", "NW"), # only look after issuance
-    tradingstatusflg %in% c("A", "D") # only look at actively traded stocks and delisting dates
-  ) |> 
-  # keep variables I need for the project, but drop the rest to save space and speed up download
-  select(permno, cusip, siccd, dlycaldt, dlyret, dlycap, dlyprevcap, dlyvol, dlyprc, dlyhigh, dlylow, vwretd, shrout) |> 
-  distinct() |> 
-  # create a year_month variable
-  mutate(year_month = floor_date(dlycaldt, "month")) |>
-  select(permno, dlycaldt, year_month, everything())  |> 
-  download_parquet(glue("{data_path}/01.01_crsp_daily.parquet"))
-
-
+#deleted daily data pull as that is not required to replicate tables 1 and 2

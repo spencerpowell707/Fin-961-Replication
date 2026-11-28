@@ -90,7 +90,7 @@ insider_trading_data <- tbl(wrds, in_schema("tr_insiders", "table1")) |>
   # only get trades for dates I need
   filter(between(trandate, data_collection_start_date, data_collection_end_date)) |>
   # record sample size
-  sample_filtering_tracker("sample_selection", "January 2019 - December 2025", "01.02-Download-Insider-Trading-Data.R") |>
+  sample_filtering_tracker("sample_selection", "January 1986 - December 2007", "01.02-Download-Insider-Trading-Data.R") |>
   # cleanse records with incomplete data as recommended by WRDS
   # https://wrds-www.wharton.upenn.edu/pages/support/support-articles/thomson-reuters/insiders/code-flags-cleanses-and-cleanse/
   filter(cleanse %in% c("S", "A") == F) |> 
@@ -129,18 +129,18 @@ insider_trading_data <- tbl(wrds, in_schema("tr_insiders", "table1")) |>
   mutate(cusip = paste0(cusip6, cusip2), .after = cusip2) |>
   download_parquet(glue("{data_path}/01.02_insider_trading_data.parquet"))
 
-
+#Not needed for this replication project
 # Data - Download holdings records for total shares held ------------------
 
 # total shares held must be computed from ALL Table 1 records in a filing —
 # option exercises, awards, etc. also carry sharesheld, and the max-seqnum
 # direct record in a DCN may be a non-P/S transaction
-tbl(wrds, in_schema("tr_insiders", "table1")) |>
-  filter(between(secdate, data_collection_start_date, data_collection_end_date)) |>
-  # same record-quality screen as the trade pull
-  filter(cleanse %in% c("S", "A") == F) |>
-  select(personid, dcn, seqnum, ownership, sharesheld) |>
-  download_parquet(glue("{data_path}/01.02_form4_holdings_data.parquet"))
+#  tbl(wrds, in_schema("tr_insiders", "table1")) |>
+ #   filter(between(secdate, data_collection_start_date, data_collection_end_date)) |>
+# same record-quality screen as the trade pull
+#  filter(cleanse %in% c("S", "A") == F) |>
+#  select(personid, dcn, seqnum, ownership, sharesheld) |>
+# download_parquet(glue("{data_path}/01.02_form4_holdings_data.parquet"))
 
 
 # Output - Save sample selection table ------------------------------------
