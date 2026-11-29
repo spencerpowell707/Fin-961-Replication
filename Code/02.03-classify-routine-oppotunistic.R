@@ -142,3 +142,63 @@ trades_classified |>
 
 # all years kept; Table I and II scripts filter to the 1989-2007 sample period
 write_parquet(trades_classified, glue("{data_path}/02.03_insider_trades_classified.parquet"))
+
+# also save the insider-year labels on their own (one row per person-year),
+# so 99.01 can label raw Form 4 transactions for the transaction-level panel
+write_parquet(
+  classification |> select(person_id, trade_year, trader_type),
+  glue("{data_path}/02.03_insider_year_classification.parquet")
+)
+
+
+# Robustness - Classification from the filtered (02.02) history --------------
+
+# Same rules as above, but the history comes from the CLEANED 02.02 trades
+# (CRSP-matched, amendments removed, netted to insider-day, >= 100 shares).
+# This is the version used before switching to the raw 01.02 history. It is
+# kept only so 99.02 can show Table II under both classifications. The steps
+# are repeated in compact form so the main code above stays as it is.
+months_f <- read_parquet(glue("{data_path}/02.02_insider_trades_clean.parquet")) |>
+  mutate(trade_year = year(tran_date), trade_month = month(tran_date)) |>
+  distinct(person_id, trade_year, trade_month)
+
+# eligible: traded in each of the 3 prior years at some point (sticky)
+eligible_f <- months_f |>
+  distinct(person_id, trade_year) |>
+  arrange(person_id, trade_year) |>
+  group_by(person_id) |>
+  mutate(
+    traded_prior_3 = coalesce(
+      lag(trade_year, 1) == trade_year - 1 &
+        lag(trade_year, 2) == trade_year - 2 &
+        lag(trade_year, 3) == trade_year - 3,
+      FALSE),
+    eligible = cummax(traded_prior_3) == 1
+  ) |>
+  ungroup()
+
+# first year after any 3-in-a-row same-month pattern (sticky)
+first_routine_f <- months_f |>
+  arrange(person_id, trade_month, trade_year) |>
+  group_by(person_id, trade_month) |>
+  mutate(three_in_a_row = coalesce(
+    lag(trade_year, 1) == trade_year - 1 &
+      lag(trade_year, 2) == trade_year - 2, FALSE)) |>
+  ungroup() |>
+  filter(three_in_a_row) |>
+  group_by(person_id) |>
+  summarise(first_routine_year = min(trade_year) + 1, .groups = "drop")
+
+classification_f <- eligible_f |>
+  left_join(first_routine_f, join_by(person_id)) |>
+  mutate(trader_type = case_when(
+    !eligible                                                   ~ NA_character_,
+    !is.na(first_routine_year) & trade_year >= first_routine_year ~ "routine",
+    TRUE                                                        ~ "opportunistic"
+  )) |>
+  select(person_id, trade_year, trader_type)
+
+write_parquet(classification_f, glue("{data_path}/02.03_insider_year_classification_filtered.parquet"))
+
+rm(months_f, eligible_f, first_routine_f, classification_f)
+gc()

@@ -131,7 +131,7 @@ summarise_universe <- function(d) {
 
   # routine shares only exist for classified trades; in the insider universe
   # most trades are NA, so those rows are left blank there (as in the paper)
-  share_routine <- \(x) if (all(is.na(x$trader_type))) NA else mean(x$trader_type == "routine", na.rm = TRUE)
+  share_routine <- \(x) if (all(is.na(x$trader_type))) NA else mean( x$trader_type == "routine", na.rm = TRUE)
   r_buys  <- share_routine(buys)
   r_sells <- share_routine(sells)
   r_all   <- share_routine(d)
@@ -204,6 +204,53 @@ print(table1_b)
 mean(!is.na(trades$trader_type))
 
 
+# Table I - Panel B counted by Form 4 transaction -------------------------
+
+# The panels above count one "trade" per insider-firm-day (02.02 nets all of
+# an insider's same-day transactions into one row). The paper appears to
+# count individual Form 4 transactions instead. Routine traders tend to file
+# many small transactions, so the counting choice alone moves the routine
+# share by roughly 15-20 points. This panel recomputes Panel B with the SAME
+# insider labels, only the unit being counted changes.
+#
+# Raw 01.02 transactions, kept to CRSP firms (same firm universe as above,
+# and CRSP's shrout is needed for trade size), but with no amendment removal,
+# no same-day netting and no 100-share minimum.
+crsp_shrout <- read_parquet(glue("{data_path}/02.01_cleaned_crsp_data_monthly.parquet")) |>
+  select(permno, cusip, year_month, shrout) |>
+  mutate(year_month = as.Date(year_month)) |>
+  distinct()
+
+insider_year_labels <- read_parquet(glue("{data_path}/02.03_insider_year_classification.parquet"))
+
+transactions <- read_parquet(glue("{data_path}/01.02_insider_trading_data.parquet")) |>
+  rename(person_id = personid, tran_date = trandate) |>
+  mutate(
+    tran_date  = as.Date(tran_date),
+    trade_year = year(tran_date),
+    year_month = floor_date(tran_date, "month")
+  ) |>
+  filter(trade_year >= 1989, trade_year <= 2007) |>
+  # inner_join = keep only transactions that match a CRSP security that month
+  inner_join(crsp_shrout, join_by(cusip, year_month)) |>
+  left_join(insider_year_labels, join_by(person_id, trade_year)) |>
+  mutate(
+    buy = trancode == "P",
+    trade_size_bps = shares / (shrout * 1000) * 10000
+  )
+
+# same function as above, just fed transactions instead of insider-days;
+# only its Panel B is used
+partitionable_tx    <- summarise_universe(transactions |> filter(!is.na(trader_type)))
+insider_universe_tx <- summarise_universe(transactions)
+
+table1_b_tx <- combine_panels(partitionable_tx$panel_b, insider_universe_tx$panel_b)
+print(table1_b_tx)
+
+rm(crsp_shrout, transactions)
+gc()
+
+
 # Output - Write Table I to Word -------------------------------------------
 
 # same formatting steps as the class 99.01: flextable builds the table, an
@@ -221,15 +268,19 @@ make_flex <- \(tbl, title) tbl |>
   set_table_properties(layout = "autofit")
 
 panel_a <- make_flex(table1_a, "Panel A: Firm-Level Characteristics")
-panel_b <- make_flex(table1_b, "Panel B: Insider-Level Characteristics")
+panel_b <- make_flex(table1_b, "Panel B: Insider-Level Characteristics (one trade = insider-firm-day)")
+panel_b_tx <- make_flex(table1_b_tx, "Panel B (alt.): Insider-Level Characteristics (one trade = Form 4 transaction)")
 
 panel_a
 panel_b
+panel_b_tx
 
 read_docx() |>
   body_add_par("Table I - Summary Statistics", style = "heading 1") |>
   body_add_flextable(panel_a) |>
   body_add_par("") |>
   body_add_flextable(panel_b) |>
+  body_add_par("") |>
+  body_add_flextable(panel_b_tx) |>
   body_end_section_portrait() |>
   print(target = glue("{table_path}/99.01_table1_summary_statistics.docx"))
